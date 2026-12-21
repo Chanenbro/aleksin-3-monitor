@@ -1,0 +1,18 @@
+#keyboard{position:fixed;inset:auto 0 0;margin:0 auto;width:min(96vw,1120px);max-width:100%;max-height:96dvh;overflow:auto;border:0;border-top:4px solid #e65c00;border-radius:16px 16px 0 0;background:white;box-shadow:0 -5px 30px #18232b40;padding:clamp(10px,1vw,20px);color:#182534}
+#keyboard::backdrop{background:#152a403d}
+#keyboard.digits{width:min(96vw,430px)}
+#keyboard .keyHead,#keyRows>div{display:flex;align-items:center;gap:clamp(3px,.45vw,9px);margin-bottom:6px}
+#keyTitle{font:600 clamp(15px,1.1vw,22px) 'Segoe UI',sans-serif;line-height:1.2}
+#keyboard button{touch-action:manipulation;user-select:none;flex:1;min-width:0;margin:0;padding:0 2px;height:clamp(44px,7.3vh,76px);border:1px solid #dfe4ea;border-radius:9px;background:#f1f3f5;color:#182534;font:600 clamp(16px,1.45vw,28px) 'Segoe UI',sans-serif}
+#keyboard .keyHead button{flex:0 0 46px;height:44px;margin-left:auto;font-size:26px}
+#keyboard.digits #keyRows button{font-size:25px}
+#keyboard button.fn{background:#e2e8ef;font-size:18px}
+#keyboard.digits button.fn{font-size:19px!important}
+#keyboard button.space{flex:4}
+#keyboard button.done{background:#c64e00;color:white;flex:1.8;font-size:18px}
+#keyboard.digits button.done{flex:1;font-size:19px!important}
+#keyboard button.shift,#keyboard button:active{background:#ffe3d1;color:#9e3b00;border-color:#e65c00}
+#keyEdit{width:100%;box-sizing:border-box;padding:9px 14px;border:2px solid #cad4de;border-radius:9px;font:500 22px 'Segoe UI',sans-serif;background:#fafbfc;color:#192838;outline-color:#e65c00}
+.digits #keyEdit{text-align:right;font-size:28px}
+#keyError{color:#aa1414;font-size:16px;margin:9px 0}
+@media(max-width:750px){#keyboard.letters button{font-size:14px}#keyboard button.space{flex:2}}

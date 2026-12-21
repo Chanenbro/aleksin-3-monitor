@@ -1,0 +1,22 @@
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.pubxml
+.env*
+*.pfx
+*.key
+*.bundle
+telemetry.xml
+accounts.json
+operator.*
+initial-admin.txt
+events.json
+thresholds.json
+appsettings.*.json
+# Старые самостоятельные макеты
+/panel.js
+/panel.css
+/preview.html
+/wwwroot/threshold-preview.html
