@@ -20,3 +20,4 @@ appsettings.*.json
 /panel.css
 /preview.html
 /wwwroot/threshold-preview.html
+*.tar

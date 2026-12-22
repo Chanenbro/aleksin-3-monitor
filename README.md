@@ -2,7 +2,69 @@
 
 Веб-приложение ASP.NET Core. Открывается на компьютере с сервером по адресу http://127.0.0.1:8187/preview.html. Интерфейс работает на русском языке. Внешняя PostgreSQL используется только для чтения. Пользователи, настройки и квитирование сохраняются локально.
 
-## Установка на Linux
+## Готовый офлайн-комплект
+
+Для объекта без интернета используйте отдельный архив aleksin-3-offline-linux-amd64.zip с готовым образом. После распаковки перейдите в каталог с compose.yaml и выполните `bash start-offline.sh`. Сервер по умолчанию — localhost. Подробности в [инструкции](deploy/OFFLINE.txt). Образ, персональные коды и пароли не входят в репозиторий.
+
+## Docker Compose на рабочей машине Linux
+
+Выберите один способ запуска. Docker Compose и служба systemd ниже используют один и тот же порт. В контейнер входит только веб-приложение. Существующая PostgreSQL остаётся отдельной. Режим сети host предназначен для Linux. HTTP слушает 127.0.0.1:8187. Порт не публикуется для других компьютеров.
+
+Установите Docker Engine с Compose v2 и Git. На рабочей машине войдите в GitHub с доступом к закрытому репозиторию. При первой сборке необходим интернет для загрузки базовых образов и пакетов. SDK .NET на хосте не нужен.
+
+```bash
+git clone https://github.com/Chanenbro/aleksin-3-monitor.git
+cd aleksin-3-monitor
+umask 077
+cp -n deploy/postgres.env.example .env
+chmod 600 .env
+nano .env
+```
+
+Если используете ZIP, распакуйте его и вместо первых двух команд перейдите в каталог с compose.yaml. Впишите логин и пароль PostgreSQL в ENCAPS_PG_USER и ENCAPS_PG_PASSWORD внутри одинарных кавычек. Файл .env исключён из Git и контекста сборки. Администраторы Docker могут видеть параметры контейнера. Используйте отдельную учётную запись БД с правом чтения. Для местной базы укажите ENCAPS_PG_HOST=127.0.0.1 и нужное имя БД. Для местной БД без TLS разрешено ENCAPS_PG_SSL=disable.
+
+```bash
+docker compose config -q
+docker compose up -d --build
+docker compose ps
+docker compose logs --tail=30 monitor
+```
+
+Откройте http://127.0.0.1:8187/preview.html#admin в браузере рабочей машины. Для просмотра первоначальных кодов выполните на этой машине следующие команды.
+
+```bash
+docker compose exec monitor cat /var/lib/encaps/initial-admin.txt
+docker compose exec monitor cat /var/lib/encaps/operator.txt
+```
+
+Логин наладчика — admin, оператора — operator. Смените начальные коды. Проверьте раздел «Диагностика». Локальные данные находятся в томе monitor-data. При переходе с systemd требуется отдельный перенос данных. Не используйте down -v, если нужно сохранить пользователей, настройки и журнал.
+
+Для обновления из Git выполните в каталоге проекта. Выполните команды ниже.
+
+```bash
+git pull --ff-only
+docker compose up -d --build
+```
+
+При изменении только .env выполните docker compose up -d. Для запуска после перезагрузки должен автоматически стартовать Docker Engine.
+
+### Если на рабочем компьютере нет доступа в интернет
+
+На машине с интернетом и той же архитектурой процессора соберите образ и сохраните его. Параметры подключения при сборке не нужны.
+
+```bash
+docker build -t aleksin-3-monitor:local .
+docker save -o aleksin-3-monitor.tar aleksin-3-monitor:local
+```
+
+Перенесите tar и ZIP проекта на рабочую машину с Docker. Распакуйте ZIP, подготовьте .env по инструкции выше и положите tar рядом с compose.yaml. Выполните в этом каталоге:
+
+```bash
+docker load -i aleksin-3-monitor.tar
+docker compose up -d --no-build --pull never
+```
+
+## Альтернативная установка без Docker на Linux
 
 Нужны Git, Bash, curl, systemd, sudo и установленный для всей системы .NET SDK 10. Установка проверяет наличие dotnet в /usr или /opt. Для сборки нужен доступ к NuGet. Для клонирования закрытого репозитория войдите в GitHub с учётной записью, которой предоставлен доступ. Пароль приложения не подходит для GitHub.
 
@@ -51,3 +113,5 @@ sudo journalctl -u encaps-monitor -n 50 --no-pager
 ## Конфигурация
 
 Переменные окружения ENCAPS_PG_HOST, ENCAPS_PG_PORT, ENCAPS_PG_DATABASE, ENCAPS_PG_SSL задают подключение. ENCAPS_DATA_DIR задаёт каталог локальных данных. Не помещайте его в wwwroot. Сервер слушает только 127.0.0.1. Рабочий интерфейс находится в wwwroot/preview.html.
+
+

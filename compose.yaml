@@ -1,0 +1,25 @@
+name: aleksin-3-monitor
+services:
+  monitor:
+    image: aleksin-3-monitor:local
+    build: .
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      ENCAPS_PG_HOST: ${ENCAPS_PG_HOST:-ads40.ru}
+      ENCAPS_PG_PORT: ${ENCAPS_PG_PORT:-5432}
+      ENCAPS_PG_DATABASE: ${ENCAPS_PG_DATABASE:-bms_test}
+      ENCAPS_PG_SSL: ${ENCAPS_PG_SSL:-require}
+      ENCAPS_PG_USER: ${ENCAPS_PG_USER:?Set ENCAPS_PG_USER in .env}
+      ENCAPS_PG_PASSWORD: ${ENCAPS_PG_PASSWORD:?Set ENCAPS_PG_PASSWORD in .env}
+    volumes:
+      - monitor-data:/var/lib/encaps
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  monitor-data:

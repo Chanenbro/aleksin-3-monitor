@@ -1,0 +1,7 @@
+**
+!Dockerfile
+!Monitor.csproj
+!*.cs
+!wwwroot/
+!wwwroot/**
+wwwroot/threshold-preview.html
