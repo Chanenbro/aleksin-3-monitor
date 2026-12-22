@@ -1,0 +1,28 @@
+Алексин 3 · Запуск без интернета · Linux x86-64
+
+1. Распакуйте aleksin-3-offline-linux-amd64.zip. Нужны Docker и Compose v2.
+   Откройте терминал в папке aleksin-3-offline рядом с compose.yaml и файлом .tar.
+
+2. Запустите установку
+   bash start-offline.sh
+
+3. Для PostgreSQL на этом же ПК нажмите Enter в поле сервера (localhost).
+   Укажите порт, имя БД, логин и пароль PostgreSQL. Если локальная БД
+   работает без TLS, в поле SSL введите disable. Доступ к БД — только чтение.
+
+4. Откройте в браузере
+   http://127.0.0.1:8187/preview.html#admin
+
+5. Получите начальные коды admin и operator в терминале
+   docker compose exec monitor cat /var/lib/encaps/initial-admin.txt /var/lib/encaps/operator.txt
+
+6. Смените коды. В разделе «Диагностика» проверьте время и показания каналов.
+
+Повторный запуск
+   docker compose up -d --no-build --pull never
+
+Изменить подключение к БД
+   bash start-offline.sh --configure
+
+Если приложение не открылось
+   docker compose logs --tail=50 monitor
