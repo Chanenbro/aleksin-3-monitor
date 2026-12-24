@@ -8,13 +8,10 @@ docker compose version
 sha256sum -c SHA256SUMS
 docker load -i aleksin-3-monitor.tar
 if [[ ! -f .env || ${1:-} == --configure ]]; then
- read -rp "Сервер PostgreSQL [localhost] " host
- read -rp "Порт [5432] " port
- read -rp "База [bms_test] " db
- read -rp "Пользователь БД " login
- read -rsp "Пароль БД " pass; echo
- read -rp "SSL [require], verifyfull или disable для локальной БД без TLS " ssl
- [[ -n "$login" && -n "$pass" ]] || { echo "Укажите пользователя и пароль"; exit 1; }
+ echo "PostgreSQL 192.168.1.10:5432 / bms · пользователь bms · SSL disable"
+ IFS= read -rsp "Пароль БД " pass
+ echo
+ [[ -n "$pass" ]] || { echo "Пароль не может быть пустым"; exit 1; }
  emit(){
   local value="$2"
   value=${value//\\/\\\\}
@@ -25,12 +22,12 @@ if [[ ! -f .env || ${1:-} == --configure ]]; then
  tmp=$(mktemp .env.XXXXXX)
  trap 'rm -f -- "$tmp"' EXIT
  {
-  emit ENCAPS_PG_HOST "${host:-localhost}"
-  emit ENCAPS_PG_PORT "${port:-5432}"
-  emit ENCAPS_PG_DATABASE "${db:-bms_test}"
-  emit ENCAPS_PG_USER "$login"
+  emit ENCAPS_PG_HOST 192.168.1.10
+  emit ENCAPS_PG_PORT 5432
+  emit ENCAPS_PG_DATABASE bms
+  emit ENCAPS_PG_USER bms
   emit ENCAPS_PG_PASSWORD "$pass"
-  emit ENCAPS_PG_SSL "${ssl:-require}"
+  emit ENCAPS_PG_SSL disable
  } > "$tmp"
  unset pass
  mv -- "$tmp" .env

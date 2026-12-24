@@ -5,19 +5,10 @@ umask 077
 docker info >/dev/null
 docker compose version
 if [[ ! -f .env || ${1:-} == --configure ]]; then
- read -rp "Сервер PostgreSQL [localhost] " host
- read -rp "Порт [5432] " port
- read -rp "База [bms_test] " db
- read -rp "Пользователь БД " login
- read -rsp "Пароль БД " pass; echo
- read -rp "SSL [require], verifyfull или disable для локальной БД (включая собственный IP 192.168.1.10) " ssl
- [[ -n "$login" && -n "$pass" ]] || { echo "Укажите пользователя и пароль"; exit 1; }
- case "${ssl:-require}" in
-  require|verifyfull) ;;
-  disable) [[ ${host:-localhost} =~ ^(localhost|127\.0\.0\.1|::1|192\.168\.1\.10)$ ]] || { echo "Для удалённой БД нужен TLS"; exit 1; } ;;
-  *) echo "Неверный режим SSL"; exit 1 ;;
- esac
- [[ ${port:-5432} =~ ^[0-9]{1,5}$ ]] && (( 10#${port:-5432} >= 1 && 10#${port:-5432} <= 65535 )) || { echo "Неверный порт"; exit 1; }
+ echo "PostgreSQL 192.168.1.10:5432 / bms · пользователь bms · SSL disable"
+ IFS= read -rsp "Пароль БД " pass
+ echo
+ [[ -n "$pass" ]] || { echo "Пароль не может быть пустым"; exit 1; }
  emit(){
   local value="$2"
   value=${value//\\/\\\\}
@@ -28,12 +19,12 @@ if [[ ! -f .env || ${1:-} == --configure ]]; then
  tmp=$(mktemp .env.XXXXXX)
  trap 'rm -f -- "$tmp"' EXIT
  {
-  emit ENCAPS_PG_HOST "${host:-localhost}"
-  emit ENCAPS_PG_PORT "${port:-5432}"
-  emit ENCAPS_PG_DATABASE "${db:-bms_test}"
-  emit ENCAPS_PG_USER "$login"
+  emit ENCAPS_PG_HOST 192.168.1.10
+  emit ENCAPS_PG_PORT 5432
+  emit ENCAPS_PG_DATABASE bms
+  emit ENCAPS_PG_USER bms
   emit ENCAPS_PG_PASSWORD "$pass"
-  emit ENCAPS_PG_SSL "${ssl:-require}"
+  emit ENCAPS_PG_SSL disable
  } > "$tmp"
  unset pass
  mv -- "$tmp" .env
