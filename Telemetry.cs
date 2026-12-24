@@ -7,6 +7,12 @@ sealed class Telemetry : IAsyncDisposable {
   .SelectMany(n=>new[]{$"TE-{n:00}-H",$"TE-{n:00}-L",$"LE-{n:00}"}.Select((code,i)=>(code,n,i)))
   .ToDictionary(x=>x.code,x=>(x.n,x.i));
  readonly NpgsqlDataSource pool;
+ static bool IsLocalDatabase(string host) =>
+  host is "127.0.0.1" or "localhost" or "::1" ||
+  (host == "192.168.1.10" && System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+   .Any(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up &&
+    n.GetIPProperties().UnicastAddresses.Any(a => a.Address.ToString() == host)));
+
  public Telemetry(){
   var cs=new NpgsqlConnectionStringBuilder{
    Host=Environment.GetEnvironmentVariable("ENCAPS_PG_HOST")??"ads40.ru",
@@ -19,10 +25,10 @@ sealed class Telemetry : IAsyncDisposable {
    MaxPoolSize=4,Timeout=12,CommandTimeout=12,Timezone="Europe/Moscow"
   };
   cs.SslMode=(Environment.GetEnvironmentVariable("ENCAPS_PG_SSL")??"require").ToLowerInvariant() switch {
-   "disable" when cs.Host is "127.0.0.1" or "localhost" or "::1"=>SslMode.Disable,
+   "disable" when IsLocalDatabase(cs.Host)=>SslMode.Disable,
    "verifyfull"=>SslMode.VerifyFull,
    "require"=>SslMode.Require,
-   _=>throw new InvalidOperationException("Invalid ENCAPS_PG_SSL")
+   _=>throw new InvalidOperationException("Invalid ENCAPS_PG_SSL or non-local database host for disable")
   };
   pool=NpgsqlDataSource.Create(cs.ConnectionString);
  }

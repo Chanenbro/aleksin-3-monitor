@@ -10,11 +10,11 @@ if [[ ! -f .env || ${1:-} == --configure ]]; then
  read -rp "База [bms_test] " db
  read -rp "Пользователь БД " login
  read -rsp "Пароль БД " pass; echo
- read -rp "SSL [require], verifyfull или disable для локальной БД без TLS " ssl
+ read -rp "SSL [require], verifyfull или disable для локальной БД (включая собственный IP 192.168.1.10) " ssl
  [[ -n "$login" && -n "$pass" ]] || { echo "Укажите пользователя и пароль"; exit 1; }
  case "${ssl:-require}" in
   require|verifyfull) ;;
-  disable) [[ ${host:-localhost} =~ ^(localhost|127\.0\.0\.1|::1)$ ]] || { echo "Для удалённой БД нужен TLS"; exit 1; } ;;
+  disable) [[ ${host:-localhost} =~ ^(localhost|127\.0\.0\.1|::1|192\.168\.1\.10)$ ]] || { echo "Для удалённой БД нужен TLS"; exit 1; } ;;
   *) echo "Неверный режим SSL"; exit 1 ;;
  esac
  [[ ${port:-5432} =~ ^[0-9]{1,5}$ ]] && (( 10#${port:-5432} >= 1 && 10#${port:-5432} <= 65535 )) || { echo "Неверный порт"; exit 1; }
