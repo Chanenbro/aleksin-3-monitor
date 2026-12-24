@@ -7,6 +7,22 @@ using Microsoft.AspNetCore.Identity;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 
+if (args is ["--healthcheck"])
+{
+    try
+    {
+        using var client = new HttpClient(new HttpClientHandler { UseProxy = false })
+            { Timeout = TimeSpan.FromSeconds(3) };
+        using var response = await client.GetAsync("http://127.0.0.1:8187/api/state");
+        Environment.ExitCode = response.IsSuccessStatusCode ? 0 : 1;
+    }
+    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+    {
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 var builder=WebApplication.CreateBuilder(args);
 if(builder.Configuration["urls"]==null)builder.WebHost.UseUrls("http://127.0.0.1:8187");
 builder.Services.AddAuthentication("panel").AddCookie("panel",o=>{

@@ -1,0 +1,7 @@
+services:
+  monitor:
+    network_mode: bridge
+    environment:
+      ASPNETCORE_URLS: http://0.0.0.0:8187
+    ports:
+      - "127.0.0.1:8187:8187"

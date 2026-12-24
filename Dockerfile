@@ -13,3 +13,4 @@ ENV HOME=/var/lib/encaps ENCAPS_DATA_DIR=/var/lib/encaps ASPNETCORE_URLS=http://
 RUN mkdir -p /var/lib/encaps && chown app:app /var/lib/encaps && chmod 700 /var/lib/encaps
 USER app
 ENTRYPOINT ["dotnet","Monitor.dll"]
+HEALTHCHECK --interval=30s --timeout=6s --start-period=20s --retries=3 CMD ["dotnet", "Monitor.dll", "--healthcheck"]
