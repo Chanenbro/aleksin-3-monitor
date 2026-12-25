@@ -163,18 +163,27 @@ function vessel(n){
  ${off?'':Array.from({length:11},(_,k)=>`<path stroke="#334e63" stroke-width="1.3" d="M99 ${138-k*11}h-${k%5?5:10}"/>`).join('')}
  </svg>${off?'':`<em>${hi}</em><em>${lo}</em>`}</div>`
 }
+// Keep SVG nodes intact when the displayed readings have not changed.
+const tankViews=new Map()
 function render(){
  updateEvents()
  $('#events').innerHTML=`<div class="title">${archive===null?'Активные события':'События в архиве'} <small>${archive===null?alerts.filter(a=>!acks[a.id??a.n]).length+" без квитирования":alerts.length}</small><button onclick="journal()">Все события →</button></div>`+alerts.slice(0,2).map(row).join('')
  if(!alerts.length)$('#events').insertAdjacentHTML('beforeend','<div class="emptyEvent">'+(signalStatus||(archive!==null?'Архив показаний · '+good+' из 42 каналов':'Нет активных событий'))+'</div>')
+ if(grid.dataset.mode!==String(mode)){
  $('#modes').innerHTML=['Все параметры','Уровень','Температуры'].map((m,i)=>`<button class="${i===mode?'selected':''}" onclick="mode=${i};render()">${m}</button>`).join('')
  grid.dataset.mode=mode
+ }
  layout.forEach((n,j)=>{
  if(!n)return
  const off=!data[n],a=alerts.find(x=>x.n===n)
- let el=$('#t'+n)
+ let el=tankViews.get(n)?.element
  if(!el){el=document.createElement('button');el.id='t'+n;el.onclick=()=>showTank(n);el.disabled=off;el.style.gridArea=(1+Math.floor(j/12))+'/'+(1+j%12);grid.append(el)}
- el.className='tank '+(a?.msg.startsWith('Уровень')?'levelAlert ':'')+(a?.channel===1?'lowAlert ':'')+(a?.type||'')+(archive===null&&alerts.some(x=>x.n===n&&!acks[x.id??n])?' pending':'')+(!off&&data[n].includes('—')?' missing':'')+(focusOnly&&!a?' dim':'')
+ const classes='tank '+(a?.msg.startsWith('Уровень')?'levelAlert ':'')+(a?.channel===1?'lowAlert ':'')+(a?.type||'')+(archive===null&&alerts.some(x=>x.n===n&&!acks[x.id??n])?' pending':'')+(!off&&data[n].includes('—')?' missing':'')+(focusOnly&&!a?' dim':'')
+ if(el.className!==classes)el.className=classes
+ const previousValues=tankViews.get(n)?.values
+ const values=data[n]
+ if(previousValues && (off ? previousValues.length===0 : values.every((v,i)=>v===previousValues[i])))return
+ tankViews.set(n,{element:el,values:off?[]:values.slice()})
  el.innerHTML=`<b>№ ${n}<span></span></b>${vessel(n)}<strong>${off?'Откл.':percent(data[n][2])}</strong>`
  })
  if(archive===null) $('footer').innerHTML=`<span>${signalStatus||'bms_test · 10 с'}</span><span>Обновлено в ${stamp}</span><span>Каналы с данными <b>${good} / 42</b></span><button onclick="focusOnly=!focusOnly;render()">${focusOnly?'Показать все чаны':'Выделить отклонения · '+alerts.length+ ''}</button>`

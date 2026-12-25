@@ -66,9 +66,11 @@ string health="loading";
 var faults=new Dictionary<(int,int),object>();
 var faultIds=new Dictionary<(int,int),int>();
 long Now()=>DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+var valid=new Dictionary<(int,int),Reading>(Telemetry.Tanks.Length*3);
 void Sample(){
  var now=Now();
- var valid=latest.Where(x=>now-x.At<=35000).ToDictionary(x=>(x.Tank,x.Channel));
+ valid.Clear();
+ foreach(var r in latest)if(now-r.At<=35000)valid.Add((r.Tank,r.Channel),r);
  limits.Tick(now,valid,()=>++serial);
  foreach(var n in Telemetry.Tanks)for(int i=0;i<3;i++){
   var key=(n,i);
@@ -83,12 +85,21 @@ void Sample(){
  }
 }
 async Task Poll(CancellationToken token){
+ string? lastError=null;
+ long nextReport=0;
  while(!token.IsCancellationRequested){
   try{
    var rows=await telemetry.Read(Now(),null,null,token);
+   if(lastError!=null)Console.WriteLine("Telemetry restored");
+   lastError=null;
    lock(gate){latest=rows;health="ok";Sample();}
   }catch(Exception e)when(!token.IsCancellationRequested){
-   Console.Error.WriteLine("Telemetry unavailable: "+e.GetType().Name+" "+(e as Npgsql.PostgresException)?.SqlState);
+   var error=e.GetType().Name+" "+(e as Npgsql.PostgresException)?.SqlState;
+   if(error!=lastError||Environment.TickCount64>=nextReport){
+    Console.Error.WriteLine("Telemetry unavailable: "+error);
+    lastError=error;
+    nextReport=Environment.TickCount64+300000;
+   }
    lock(gate){health="offline";latest=[];Sample();}
   }
   await Task.Delay(10000,token);

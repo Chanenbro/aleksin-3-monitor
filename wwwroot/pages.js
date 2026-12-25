@@ -51,12 +51,22 @@ function diag(){
 let trendRequest,compareTanks=[]
 const trendColors=['#1565c0','#bf4810','#008573','#863ab5','#ac315c','#647315','#007b9f','#90592f','#3943ab','#ad6900','#555c68','#207446','#953149','#44317e']
 const trendCache=new Map()
+function collectTrends(rows,missing,start){
+ const byTank={}
+ for(const n of missing)byTank[n]=[[],[],[]]
+ for(const row of rows){
+  const channel=byTank[row.tank][row.channel]
+  if(!row.offsets){channel.push(row);continue}
+  for(let i=0;i<row.offsets.length;i++)channel.push({at:start+row.offsets[i],value:row.values[i]})
+ }
+ return byTank
+}
 function rememberTrend(key,rows){
  trendCache.delete(key)
  trendCache.set(key,{rows,until:Date.now()+120000})
  let size=0
  for(const [k,v] of [...trendCache].reverse()){
-  size+=v.rows.length
+  for(const channel of v.rows)size+=channel.length
   if(size>220000||v.until<Date.now())trendCache.delete(k)
  }
  while(trendCache.size>100)trendCache.delete(trendCache.keys().next().value)
@@ -149,19 +159,14 @@ function graphs(){
  if(!r.ok)throw Error()
  const rows=await r.json()
  if(!work.isConnected||req.signal.aborted)return
- for(const n of missing)loaded[n]=[]
- for(const row of rows){
- if(!row.offsets){loaded[row.tank].push(row);continue}
- const values=loaded[row.tank]
- for(let i=0;i<row.offsets.length;i++)values.push({channel:row.channel,tank:row.tank,at:start+row.offsets[i],value:row.values[i]})
- }
- for(const n of missing)if(loaded[n].length)rememberTrend(key(n),loaded[n])
+ Object.assign(loaded,collectTrends(rows,missing,start))
+ for(const n of missing)if(loaded[n].some(channel=>channel.length))rememberTrend(key(n),loaded[n])
  })().finally(()=>{if(flight===entry)flight=null})
  await entry.task
  if(!current()||req.signal.aborted)return
  status.textContent=''
  }
- if(!tanks.some(n=>loaded[n].length)){plots.textContent='За этот период данных нет';return}
+ if(!tanks.some(n=>loaded[n].some(channel=>channel.length))){plots.textContent='За этот период данных нет';return}
  const beforePaint=performance.now()
  drawTrends(plots,tanks,loaded,selected,start,end,seconds*1000)
  requestAnimationFrame(()=>requestAnimationFrame(()=>{
@@ -174,7 +179,7 @@ function drawTrends(plots,tanks,loaded,params,start,end,bin){
  const series=[],selected=[],colors=[],names=['Верхняя','Нижняя','Уровень']
  const multi=tanks.length>1
  tanks.forEach((n,j)=>{
- const values=group(loaded[n])[n]||[[],[],[]]
+ const values=loaded[n]
  values.forEach((arr,k)=>{
  const i=j*3+k
  series[i]=arr

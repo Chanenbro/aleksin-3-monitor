@@ -5,3 +5,4 @@
 !wwwroot/
 !wwwroot/**
 wwwroot/threshold-preview.html
+!deploy/healthcheck.sh
