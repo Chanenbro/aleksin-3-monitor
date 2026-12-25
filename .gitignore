@@ -21,3 +21,4 @@ appsettings.*.json
 /preview.html
 /wwwroot/threshold-preview.html
 *.tar
+journal.db*

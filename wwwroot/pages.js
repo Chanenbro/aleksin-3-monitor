@@ -2,52 +2,55 @@ const page=$('#page'),links=[...document.querySelectorAll('aside div')]
 let user=null,acks={},index=0,tank=1,hours=1,filter='all',ready=false
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 const post=(url,body={})=>fetch('/api/'+url,{method:'POST',headers:{'X-Panel':'1','Content-Type':'application/json'},body:JSON.stringify(body)})
+let syncSeq=0
 async function sync(){
+ const seq=++syncSeq
+ const controller=new AbortController()
+ const timeout=setTimeout(()=>controller.abort(),8000)
  const priorRole=role
  try{
- const r=await fetch('/api/state')
+ const r=await fetch('/api/state',{signal:controller.signal})
  if(!r.ok)throw Error()
  const x=await r.json()
+ if(seq!==syncSeq)return
  if(x.revision===undefined)throw Error()
- live=x;role=x.role;revision=x.revision;trips=x.trips;user=x.user;acks=x.state.acks;demoStart=x.state.start;ready=true
- }catch{live={health:"offline",latest:[],faults:[]};trips=[];ready=false;user=null;role=null}
+ lastGoodAt=x.lastGood??lastGoodAt;live=x;role=x.role;revision=x.revision;trips=x.trips;user=x.user;acks=x.state.acks;demoStart=x.state.start;ready=true
+ }catch{if(seq!==syncSeq)return;live={health:"server",latest:[],faults:[]};trips=[];ready=false;user=null;role=null}finally{clearTimeout(timeout)}
+ liveStatus()
  if(priorRole==='engineer'&&role!=='engineer'&&$('#trendStatus'))$('#trendStatus').textContent=''
  $('#account').textContent=!ready?'Сервер недоступен':user?roles[role]+' · '+user:'Гость · Войти'
 }
 links.forEach((el,i)=>{el.tabIndex=0;el.role='button';el.onclick=()=>navigate(i);el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();navigate(i)}}})
 function navigate(i){
- if(!abandon())return;dirty=false;pause();index=i;if(archive!==null&&filter==="pending")filter="all"
+ if(!abandon())return;dirty=false;pause();if(i===1){historyMode=false;historyCursor=[null];filter="all"}index=i;if(archive!==null&&filter==="pending")filter="all"
  links.forEach((el,j)=>el.classList.toggle('chosen',i===j))
  $('main').hidden=!!i;page.hidden=!i
  if(!i){sample();render();return}
- page.innerHTML=`<header>${links[i].textContent}<small>bms_test</small>${archive===null?'':'<b>АРХИВ · '+label(archive)+'</b><button onclick="goLive();navigate(0)">К текущим показаниям →</button>'}</header><div id="work"></div>`
+ page.innerHTML=`<header>${links[i].textContent}<small>Алексин · Комплекс 3</small>${archive===null?'':'<b>АРХИВ · '+label(archive)+'</b><button onclick="goLive();navigate(0)">К текущим показаниям →</button>'}</header><div id="work"></div>`
  ;[null,logPage,graphs,diag,settings,admin][i]()
 }
 const when=t=>new Date(t).toLocaleString('ru-RU')
 function logPage(){
- const can=canOperate()&&archive===null&&ready
+ if(historyMode)return historyPage()
+ historyRequest++
+ const unknown=archive===null&&(!ready||live.health!=='ok')
+ const can=canOperate()&&archive===null&&!unknown
  const list=alerts.filter(a=>filter==='all'||filter===a.severity||filter==='pending'&&!acks[a.id??a.n])
- $('#work').innerHTML=`<div class="tools">${[['all','Все'],['alarm','Аварии'],['warning','Предупреждения'],...(archive===null?[['pending','Не квитированы']]:[])].map(([id,title])=>`<button class="${filter===id?'primary':''}" onclick="filter='${id}';logPage()">${title}</button>`).join('')}<small>${list.length} из ${alerts.length}</small></div>
+ $('#work').innerHTML=`<div class="tools"><button onclick="switchJournal(true)">История</button>${[['all','Все'],['alarm','Аварии'],['warning','Предупреждения'],...(archive===null?[['pending','Не квитированы']]:[])].map(([id,title])=>`<button class="${filter===id?'primary':''}" onclick="filter='${id}';logPage()">${title}</button>`).join('')}<small>${unknown?'Статус неизвестен':archiveNotice()||list.length+' из '+alerts.length}</small></div>
  <div class="sheet"><table><thead><tr><th>Приоритет</th><th>Возникновение</th><th>Чан</th><th>Событие</th><th>Значение</th><th>Квитирование</th></tr></thead><tbody>
- ${list.map(a=>{const ack=archive===null&&acks[a.id??a.n];return `<tr><td class="${a.severity}">${a.severity==='alarm'?'Авария':'Предупреждение'}</td><td>${when(a.startedAt)}</td><td><button onclick="showTank(${a.n})">№ ${a.n}</button></td><td>${a.msg}</td><td>${a.value}</td><td>${ack?'✓ '+esc(ack.user)+'<br>'+when(ack.time)+'<br>'+esc(ack.comment):archive!==null?'Архив':can?'<label><input type="checkbox" value="'+(a.id??a.n)+'"> Выбрать</label>':'Ожидает'}</td></tr>`}).join('')}</tbody></table>${list.length?'':'<p>Нет событий по выбранному фильтру</p>'}</div>
- <div class="tools">${can?'<input id="note" maxlength="250" placeholder="Комментарий (необязательно)"><button class="primary" onclick="acknowledge()">Квитировать выбранные</button>':archive!==null?'Архив доступен только для просмотра':user?'Эта роль не разрешает квитирование':'Для квитирования требуется вход оператора <button onclick="navigate(5)">Войти</button>'}<span role="status" id="msg"></span></div>`
+ ${list.map(a=>{const ack=archive===null?acks[a.id??a.n]:a.ack;return `<tr data-event="${a.id}"><td class="${a.severity}">${a.severity==='alarm'?'Авария':'Предупреждение'}</td><td>${when(a.startedAt)}</td><td><button onclick="showTank(${a.n})">№ ${a.n}</button></td><td>${a.msg}</td><td>${a.value}</td><td>${ack?'✓ '+esc(ack.user)+'<br>'+when(ack.time)+'<br>'+esc(ack.comment):archive!==null?'Не квитировано':can?'<label><input type="checkbox" value="'+(a.id??a.n)+'"> Выбрать</label>':'Ожидает'}</td></tr>`}).join('')}</tbody></table>${list.length?'':'<p>'+(unknown?linkProblem():archiveNotice()||'Нет событий по выбранному фильтру')+'</p>'}</div>
+ <div class="tools">${can?'<input id="note" maxlength="250" placeholder="Комментарий (необязательно)"><button class="primary" onclick="acknowledge()">Квитировать выбранные</button>':archive!==null?'Архив доступен только для просмотра':unknown?'Квитирование недоступно · '+linkProblem():user?'Эта роль не разрешает квитирование':'Для квитирования требуется вход оператора <button onclick="navigate(5)">Войти</button>'}<span role="status" id="msg"></span></div>`
 }
 async function acknowledge(){
  const ids=[...page.querySelectorAll('input:checked')].map(e=>+e.value)
  if(!ids.length){$('#msg').textContent='Выберите события';return}
  const r=await post('ack',{ids,start:demoStart,comment:$('#note').value}).catch(()=>null)
  await sync();render()
- if(index===1){logPage();$('#msg').textContent=r?.ok?'Сохранено · '+ids.length:r?.status===409?'Список изменился. Проверьте выбор.':'Не сохранено. Проверьте подключение и вход.'}
+ if(index===1&&!historyMode){logPage();$('#msg').textContent=r?.ok?'Сохранено · '+ids.length:r?.status===409?'Список изменился. Проверьте выбор.':'Не сохранено. Проверьте подключение и вход.'}
 }
 function screenSettings(){
  $('#limits').innerHTML=`<div class="box"><h2>Экран оператора</h2><p>Отображение при открытии мнемосхемы</p><select aria-label="Начальный режим" onchange="localStorage.view=this.value;mode=+this.value;render()">${['Все параметры','Уровень','Температуры'].map((m,i)=>`<option value="${i}" ${+(localStorage.view||0)===i?'selected':''}>${m}</option>`).join('')}</select></div>`
 }
-function diag(){
- $('#work').innerHTML=`<div class="tools">${good} из 42 каналов с данными · ${stamp}<button onclick="sync().then(refreshView)">Обновить</button></div><div class="sheet"><table><thead><tr><th>Чан</th><th>Канал</th><th>Параметр</th><th>Показание</th><th>Состояние</th><th>Измерение</th></tr></thead><tbody>${active.map(n=>data[n].map((v,i)=>`<tr><td>№ ${n}</td><td>${['TE','TE','LE'][i]}-${String(n).padStart(2,'0')}${['-H','-L',''][i]}</td><td>${['Верхняя температура','Нижняя температура','Уровень'][i]}</td><td>${v}${i===2&&v!=='—'?' %':''}</td><td class="${v==='—'?'warning':''}">${quality(n,i)}</td><td>${snapshot[n][i]?when(snapshot[n][i].at):'—'}</td></tr>`).join('')).join('')}</tbody></table></div>`
-}
-
-
-
 let trendRequest,compareTanks=[]
 const trendColors=['#1565c0','#bf4810','#008573','#863ab5','#ac315c','#647315','#007b9f','#90592f','#3943ab','#ad6900','#555c68','#207446','#953149','#44317e']
 const trendCache=new Map()
@@ -269,19 +272,24 @@ function drawTrends(plots,tanks,loaded,params,start,end,bin){
 mode=+(localStorage.view||0)
 sync().then(()=>{goLive();navigate(location.hash==="#trends"?2:location.hash==="#admin"?5:location.hash==="#limits"?4:0)})
 setInterval(async()=>{
- if(archive!==null&&index!==5)return
- const oldUser=user,oldTrips=alerts.map(t=>t.id).join();const prev=JSON.stringify([user,acks,ready]);await sync()
+ const oldUser=user,oldTrips=alerts.map(t=>t.id).join();const prev=JSON.stringify([user,role,acks,ready,live.health]);await sync()
  if(index===5&&oldUser!==user)navigate(5)
  if(archive!==null)return
  sample();render()
  if(d.open&&current)showTank(current)
- if(prev!==JSON.stringify([user,acks,ready])&&index===1)navigate(index)
  if(index===3)diag()
  if(index===4&&oldUser!==user&&!dirty)settings()
- if(index===1&&oldTrips!==alerts.map(t=>t.id).join()){
+ if(index===1&&!historyMode&&(prev!==JSON.stringify([user,role,acks,ready,live.health])||oldTrips!==alerts.map(t=>t.id).join())){
  const ids=[...page.querySelectorAll('input:checked')].map(e=>e.value),comment=$('#note')?.value
  logPage();page.querySelectorAll('input[type=checkbox]').forEach(x=>x.checked=ids.includes(x.value))
  if($('#note'))$('#note').value=comment||''
+ }else if(index===1&&!historyMode){
+  const values=new Map(alerts.map(a=>[String(a.id),a]))
+  for(const row of page.querySelectorAll('tr[data-event]')){
+   const a=values.get(row.dataset.event)
+   if(a&&row.cells[4].textContent!==a.value)row.cells[4].textContent=a.value
+   if(a&&row.cells[3].textContent!==a.msg)row.cells[3].textContent=a.msg
+  }
  }
 },10000)
 

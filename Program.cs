@@ -45,7 +45,7 @@ var hashFile=Path.Combine(dir,"operator.hash");
 var hasher=new PasswordHasher<string>();
 if(!File.Exists(hashFile)){
  var pin=RandomNumberGenerator.GetInt32(10000000,100000000).ToString();
- File.WriteAllText(Path.Combine(dir,"operator.txt"),"Демо · operator"+Environment.NewLine+pin);
+ File.WriteAllText(Path.Combine(dir,"operator.txt"),"Оператор · operator"+Environment.NewLine+pin);
  File.WriteAllText(hashFile,hasher.HashPassword("operator",pin));
 }
 var hash=File.ReadAllText(hashFile);
@@ -54,12 +54,16 @@ builder.Services.AddSingleton(accounts);
 var app=builder.Build();
 var path=Path.Combine(dir,"events.json");
 var state=File.Exists(path)?JsonSerializer.Deserialize<State>(File.ReadAllText(path))!:new State(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),new());
-void Save(State next){File.WriteAllText(path+".tmp",JsonSerializer.Serialize(next));File.Move(path+".tmp",path,true);state=next;}
-Save(state);
+using var journal=new Journal(dir,Now(),Math.Max(100,state.Acks.Keys.DefaultIfEmpty(0).Max()));
+var started=Now();
+var incidents=new Dictionary<int,Incident>();
+var activeIds=new HashSet<int>();
+var lostIds=new HashSet<int>();
+long? lastGood=null;
 var gate=new object();
 var limits=new Limits(dir);
 limits.Load();
-int serial=Math.Max(100,state.Acks.Keys.DefaultIfEmpty(0).Max());
+int serial=journal.LastId;
 await using var telemetry=new Telemetry();
 List<Reading> latest=[];
 string health="loading";
@@ -67,7 +71,8 @@ var faults=new Dictionary<(int,int),object>();
 var faultIds=new Dictionary<(int,int),int>();
 long Now()=>DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 var valid=new Dictionary<(int,int),Reading>(Telemetry.Tanks.Length*3);
-void Sample(){
+void Sample(bool changed=false){
+ if(health!="ok")return;
  var now=Now();
  valid.Clear();
  foreach(var r in latest)if(now-r.At<=35000)valid.Add((r.Tank,r.Channel),r);
@@ -75,7 +80,7 @@ void Sample(){
  foreach(var n in Telemetry.Tanks)for(int i=0;i<3;i++){
   var key=(n,i);
   var reading=valid.GetValueOrDefault(key);
-  if(health!="loading"&&reading?.Value==null){
+  if(reading?.Value==null){
    if(!faults.ContainsKey(key)){
     int id=++serial;
     faultIds[key]=id;
@@ -83,6 +88,28 @@ void Sample(){
    }
   }else{faults.Remove(key);faultIds.Remove(key);}
  }
+ activeIds.Clear();
+ lostIds.Clear();
+ activeIds.UnionWith(faultIds.Values);
+ foreach(var trip in limits.Trips.Values)if(trip.Id>0)activeIds.Add(trip.Id);
+ foreach(var (id,item) in incidents){
+  if(activeIds.Contains(id))continue;
+  if(faultIds.ContainsKey((item.Tank,item.Channel)))lostIds.Add(id);
+  incidents.Remove(id);
+ }
+ foreach(var (key,id) in faultIds){
+  if(incidents.ContainsKey(id))continue;
+  var r=latest.Find(x=>x.Tank==key.Item1&&x.Channel==key.Item2);
+  var reason=r==null?"Нет данных":now-r.At>35000?"Нет обновлений":"Ошибка "+r.Error;
+  incidents[id]=new(id,key.Item1,key.Item2,now,"fault",reason,null,null);
+ }
+ foreach(var t in limits.Trips.Values){
+  if(t.Id==0||incidents.ContainsKey(t.Id))continue;
+  var rule=limits.Config.Tanks[t.Tank][t.Channel+(t.Warning?3:0)];
+  incidents[t.Id]=new(t.Id,t.Tank,t.Channel,t.Since,t.Warning?"warning":"alarm",
+   t.Side>0?"выше порога":"ниже порога",valid[(t.Tank,t.Channel)].Value,t.Side>0?rule.High:rule.Low);
+ }
+ journal.Reconcile(incidents,lostIds,now,changed?"settings":"clear");
 }
 async Task Poll(CancellationToken token){
  string? lastError=null;
@@ -92,7 +119,9 @@ async Task Poll(CancellationToken token){
    var rows=await telemetry.Read(Now(),null,null,token);
    if(lastError!=null)Console.WriteLine("Telemetry restored");
    lastError=null;
-   lock(gate){latest=rows;health="ok";Sample();}
+   lock(gate){latest=rows;health="ok";
+    foreach(var row in rows)if(row.Value!=null&&(!lastGood.HasValue||row.At>lastGood))lastGood=row.At;
+    Sample();}
   }catch(Exception e)when(!token.IsCancellationRequested){
    var error=e.GetType().Name+" "+(e as Npgsql.PostgresException)?.SqlState;
    if(error!=lastError||Environment.TickCount64>=nextReport){
@@ -116,7 +145,12 @@ app.Use(async(ctx,next)=>{
 });
 app.UseDefaultFiles();app.UseStaticFiles();app.UseRateLimiter();app.UseAuthentication();app.UseAuthorization();
 app.MapGet("/api/state",(HttpContext c)=>{
- lock(gate)return Results.Ok(new {latest,health,faults=faults.Values.ToArray(),user=c.User.Identity?.Name,role=c.User.FindFirstValue(ClaimTypes.Role),state,revision=limits.Config.Revision,trips=limits.Trips.Values.Where(x=>x.Id>0).ToArray()});
+ lock(gate)return Results.Ok(new {latest,health,lastGood,journalFailed=journal.Failed,faults=faults.Values.ToArray(),user=c.User.Identity?.Name,role=c.User.FindFirstValue(ClaimTypes.Role),state=new State(started,new(journal.Acks)),revision=limits.Config.Revision,trips=limits.Trips.Values.Where(x=>x.Id>0).ToArray()});
+});
+app.MapGet("/api/history",(long? at,long? from,int? before)=>{
+ long end=at??Now();
+ if(end<0||from<0||from>end||end-from>1900000)return Results.BadRequest();
+ return journal.Read(end,from,before);
 });
 app.MapGet("/api/trends",async (int[] tank,long start,long end,int seconds,bool? compact,CancellationToken ct)=>{
  if(start<0||end<=start||end>Now()+60000||tank.Length is <1 or >14||tank.Any(n=>!Telemetry.Tanks.Contains(n))||
@@ -135,7 +169,7 @@ app.MapGet("/api/readings",async (long start,long end,int? tank,CancellationToke
 });
 app.MapGet("/api/limits",()=>{lock(gate)return Results.Ok(limits.Config);});
 app.MapPost("/api/limits",(Edit edit,HttpContext c)=>{
- lock(gate){var result=limits.Apply(edit,c.User.Identity!.Name!);Sample();return result;}
+ lock(gate){var result=limits.Apply(edit,c.User.Identity!.Name!);Sample(true);return result;}
 }).RequireAuthorization(p=>p.RequireRole("operator","energy","engineer"));
 app.MapPost("/api/login",async (Login login,HttpContext c)=>{
  var principal=accounts.LoginUser(login);
@@ -152,10 +186,9 @@ app.MapPost("/api/ack",(Request r,HttpContext c)=>{
  if(r.Ids is not {Length:>0 and <=126}||r.Comment?.Length>250)return Results.BadRequest();
  lock(gate){
  if(r.Ids.Any(n=>!faultIds.ContainsValue(n)&&!limits.Trips.Values.Any(t=>t.Id==n&&n>0)))return Results.Conflict();
- if(r.Start!=state.Start||r.Ids.Any(state.Acks.ContainsKey))return Results.Conflict();
- var next=state with {Acks=new(state.Acks)};
- foreach(var n in r.Ids)next.Acks[n]=new(c.User.Identity!.Name!,DateTimeOffset.UtcNow,r.Comment??"");
- Save(next);
+ if(health!="ok"||r.Start!=started||r.Ids.Any(journal.Acks.ContainsKey))return Results.Conflict();
+ var ack=new Ack(c.User.Identity!.Name!,DateTimeOffset.UtcNow,r.Comment??"");
+ if(!journal.Acknowledge(r.Ids.Distinct().ToArray(),ack))return Results.StatusCode(503);
  }
  return Results.Ok();
 }).RequireAuthorization(p=>p.RequireRole("operator","energy","engineer"));

@@ -110,3 +110,20 @@ form label{margin:1vw 0;justify-content:space-between}
 @media(min-aspect-ratio:1.65){.trendForm{gap:.47vw;padding:.72vw}#page .trendForm label{gap:.1vw}#page #traces label{padding:.1vw 0}}
 #page #allUnits{font-size:.92vw;color:#215fc3;padding:.32vw .54vw}
 #trendStatus{font-size:.83vw;color:#526476}
+
+/* Current state stays separate from the archive cursor. */
+aside .liveStatus{margin-top:auto;white-space:pre-line;text-align:left;line-height:1.35;font-size:.95vw;padding:.65vw;border:1px solid #d5dfe6;background:#f4f8fc;color:#344659;overflow-wrap:anywhere}
+.liveStatus::first-line{font-weight:700}
+.liveStatus[data-level=critical]{background:#fff0ef;color:#a6101c;border-left:4px solid #c00}
+.liveStatus[data-level=warn]{background:#fff6e3;color:#844900;border-left:4px solid #cc8008}
+aside #account{margin-top:.4vw}
+aside{min-width:0;overflow-y:auto}
+.tankNotes{max-height:28vh;overflow:auto;padding:.45vw 0}
+.tankNotes p{margin:.25vw 0;border-left:3px solid;padding-left:.6vw;font-size:1.05vw}
+.tankNotes .warning{color:#844900}
+#diagRows tr[hidden]{display:none}
+.sheet>p{padding:1vw}
+@media(max-height:48vw){aside div[role]{padding-block:.65vw}aside>svg{margin-bottom:.8vw}}
+dialog .liveStatus{display:none}
+dialog .liveStatus[data-level=critical]{display:block;padding:.55vw .8vw;margin-bottom:.6vw;font-size:1vw;white-space:pre-line}
+.history dialog .liveStatus[data-level=critical]{margin-bottom:2vw}

@@ -9,11 +9,22 @@ function compareEvents(a,b){
 let alerts=[]
 function updateEvents(){
  alerts=[]
- if(archive===null)for(const f of live.faults){
+ if(archive!==null){
+  if(cache&&archive>=cache.from&&archive<=cache.to){
+   for(const {event:e,ended,ack} of cache.events?.rows||[]){
+    if(e.since>archive||ended!=null&&ended<=archive)continue
+    alerts.push({id:e.id,n:e.tank,channel:e.channel,severity:e.type==='alarm'?'alarm':'warning',type:e.type,startedAt:e.since,msg:historyMessage(e),value:incidentValue(e),ack:ack&&ack.time<=archive?ack:null})
+   }
+  }
+  alerts.sort(compareEvents)
+  return
+ }
+ if(live.health!=='ok')return
+ for(const f of live.faults){
   const n=f.tank,i=f.channel
   alerts.push({id:f.id,n,channel:i,severity:'warning',type:'fault',startedAt:f.since,msg:channels[i]+' · '+quality(n,i),value:'—'})
  }
- if(archive===null)for(const t of trips){
+ for(const t of trips){
  const value=data[t.tank][t.channel]
  alerts.push({id:t.id,n:t.tank,channel:t.channel,severity:t.warning?'warning':'alarm',type:t.warning?'warning':'alarm',startedAt:t.since,msg:channels[t.channel]+(t.side>0?' выше порога':' ниже порога'),value:value+(t.channel===2?' %':'')})
  }
@@ -58,7 +69,7 @@ function sample(){
  })
  }
  stamp=newest?label(newest):'—'
- signalStatus=archive===null?(live.health==='offline'?'Нет связи с БД':live.health==='loading'?'Подключение…':good===0?'Нет свежих данных':''):(valid?(good?'':'Нет данных за это время'):pending?'Загрузка архива…':'Архив недоступен')
+ signalStatus=archive===null?linkProblem():(valid?(good?'':'Нет данных за это время'):pending?'Загрузка архива…':'Архив недоступен')
 }
 function refreshView(){
  sample();render()
@@ -74,10 +85,12 @@ async function loadArchive(){
  const job={from:Math.max(0,t-60000),to:Math.min(Date.now(),t+900000),abort:new AbortController()}
  pending=job;refreshView()
  try{
+ const events=loadEvents(job.from,job.to,job.abort.signal)
  const r=await fetch('/api/readings?start='+Math.max(0,job.from-35000)+'&end='+job.to,{signal:job.abort.signal})
  if(!r.ok)throw Error()
  const map=group(await r.json())
- if(job===pending)cache={...job,map}
+ const recorded=await events
+ if(job===pending)cache={...job,map,events:recorded}
  }catch{if(job===pending)pause()}
  finally{if(job===pending){pending=null;if(archive!==null)refreshView()}}
 }
@@ -116,7 +129,7 @@ function goLive(){
 }
 function openArchive(){focusOnly=false;
  document.body.classList.add('history')
- head.innerHTML='<b>◷ &nbsp; АРХИВ</b><time></time><span>bms_test · местное время</span>'+back
+ head.innerHTML='<b>◷ &nbsp; АРХИВ</b><time></time><span>Местное время</span>'+back
  $('footer').innerHTML=`<input type="datetime-local" aria-label="Дата и время" required><button onclick="stepTime(-60)">−1 ч</button><button onclick="stepTime(-1)">−1 мин</button><button id="play" onclick="play()">▶ Пуск</button><select aria-label="Скорость воспроизведения" onchange="speed=Number(this.value)">${[1,5,10,30,60,300,600].map(x=>'<option value="'+x+'" '+(x===speed?'selected':'')+'>'+x+'×</option>').join('')}</select><input type="range" min="0" max="1439" aria-label="Минута суток"><button onclick="stepTime(1)">+1 мин</button><button onclick="stepTime(60)">+1 ч</button>`
  const field=$('footer input'),slider=$('footer input[type=range]')
  field.onfocus=pause
@@ -167,8 +180,8 @@ function vessel(n){
 const tankViews=new Map()
 function render(){
  updateEvents()
- $('#events').innerHTML=`<div class="title">${archive===null?'Активные события':'События в архиве'} <small>${archive===null?alerts.filter(a=>!acks[a.id??a.n]).length+" без квитирования":alerts.length}</small><button onclick="journal()">Все события →</button></div>`+alerts.slice(0,2).map(row).join('')
- if(!alerts.length)$('#events').insertAdjacentHTML('beforeend','<div class="emptyEvent">'+(signalStatus||(archive!==null?'Архив показаний · '+good+' из 42 каналов':'Нет активных событий'))+'</div>')
+ $('#events').innerHTML=`<div class="title">${archive===null?'Активные события':'События в архиве'} <small>${archive===null?(live.health==="ok"?alerts.filter(a=>!acks[a.id??a.n]).length+" без квитирования":"Статус неизвестен"):(archiveNotice()?"—":alerts.length)}</small><button onclick="journal()">Все события →</button></div>`+alerts.slice(0,2).map(row).join('')
+ if(!alerts.length)$('#events').insertAdjacentHTML('beforeend','<div class="emptyEvent">'+(archiveNotice()||signalStatus||(archive!==null?'Архив показаний · '+good+' из 42 каналов':'Нет активных событий'))+'</div>')
  if(grid.dataset.mode!==String(mode)){
  $('#modes').innerHTML=['Все параметры','Уровень','Температуры'].map((m,i)=>`<button class="${i===mode?'selected':''}" onclick="mode=${i};render()">${m}</button>`).join('')
  grid.dataset.mode=mode
@@ -186,15 +199,21 @@ function render(){
  tankViews.set(n,{element:el,values:off?[]:values.slice()})
  el.innerHTML=`<b>№ ${n}<span></span></b>${vessel(n)}<strong>${off?'Откл.':percent(data[n][2])}</strong>`
  })
- if(archive===null) $('footer').innerHTML=`<span>${signalStatus||'bms_test · 10 с'}</span><span>Обновлено в ${stamp}</span><span>Каналы с данными <b>${good} / 42</b></span><button onclick="focusOnly=!focusOnly;render()">${focusOnly?'Показать все чаны':'Выделить отклонения · '+alerts.length+ ''}</button>`
+ if(archive===null) $('footer').innerHTML=`<span>${signalStatus||'Опрос · 10 с'}</span><span>Обновлено в ${stamp}</span><span>Каналы с данными <b>${good} / 42</b></span><button onclick="focusOnly=!focusOnly;render()">${focusOnly?'Показать все чаны':live.health==='ok'?'Выделить чаны · '+new Set(alerts.map(a=>a.n)).size:'Статус неизвестен'}</button>`
 }
 function modal(title,body){pause();const focused=d.open?document.activeElement.textContent:null;
  d.innerHTML=`${archive===null?'':'<div class=historyBar>АРХИВ · '+label(archive)+back+'</div>'}<header>${title}<button onclick="d.close()">Закрыть ×</button></header>${body}`
- if(!d.open)d.showModal();else Array.from(d.querySelectorAll("button")).find(b=>b.textContent===focused)?.focus()
+ if(!d.querySelector('.liveStatus'))d.insertAdjacentHTML('afterbegin','<div class="liveStatus" role="status"></div>')
+ liveStatus();if(!d.open)d.showModal();else Array.from(d.querySelectorAll("button")).find(b=>b.textContent===focused)?.focus()
 }
 let current=null;d.onclose=()=>current=null;function showTank(n){current=n;
- const [hi,lo,v]=data[n],a=alerts.find(x=>x.n===n),idx=active.indexOf(n)
- modal('Чан № '+n,`<p class="${a?.type||''}">${a?.msg||signalStatus||(data[n].includes('—')?'Нет данных по части каналов':archive!==null?'Архив показаний':'Без отклонений')} · ${stamp}</p><div class="detail">${vessel(n).replaceAll("steel","detailSteel").replaceAll("water","detailWater")}<div>${['Верхняя температура','Нижняя температура','Уровень заполнения'].map((m,i)=>`<p>${m}<b>${[hi,lo,percent(v)][i]}</b></p>`).join('')}</div></div><nav><button onclick="showTank(${active[(idx+13)%14]})">‹ Предыдущий</button><button onclick="d.close();compareTanks=[];tank=${n};navigate(2)">Графики</button><button onclick="showTank(${active[(idx+1)%14]})">Следующий ›</button></nav>`)
+ const [hi,lo,v]=data[n],items=alerts.filter(x=>x.n===n),idx=active.indexOf(n)
+ const notes=items.map(a=>'<p class="'+a.type+'">'+(a.severity==='alarm'?'Авария':'Предупреждение')+' · '+esc(a.msg)+' · '+((archive===null?acks[a.id]:a.ack)?'Квитировано':'Не квитировано')+'</p>')
+ snapshot[n].forEach((r,i)=>{
+  if(data[n][i]==='—'&&!items.some(a=>a.channel===i&&a.type==='fault'))notes.push('<p class="fault">'+channels[i]+' · '+quality(n,i)+'</p>')
+ })
+ const status=archive!==null?archiveNotice()||'Архив показаний':signalStatus||(!notes.length?'Без отклонений':'')
+ modal('Чан № '+n,`<div class="tankNotes">${notes.join('')}<small>${status?status+" · ":""}${stamp}</small></div><div class="detail">${vessel(n).replaceAll("steel","detailSteel").replaceAll("water","detailWater")}<div>${['Верхняя температура','Нижняя температура','Уровень заполнения'].map((m,i)=>`<p>${m}<b>${[hi,lo,percent(v)][i]}</b></p>`).join('')}</div></div><nav><button onclick="showTank(${active[(idx+13)%14]})">‹ Предыдущий</button><button onclick="d.close();compareTanks=[];tank=${n};navigate(2)">Графики</button><button onclick="showTank(${active[(idx+1)%14]})">Следующий ›</button></nav>`)
 }
 
 
